@@ -148,3 +148,63 @@ def process_incoming_message(message: IncomingMessage) -> None:
     )
     store.add_turn(message.sender_phone, "assistant", llm_result.text)
 
+
+def get_store() -> ConversationStore:
+    """Return the singleton SQLite conversation store."""
+
+    global _store
+    if _store is None:
+        db_path = os.getenv("SQLITE_DB_PATH", "field_assistant.sqlite3")
+        _store = ConversationStore(db_path=db_path)
+    return _store
+
+
+def get_llm() -> FieldAssistantLLM:
+    """Return the singleton Anthropic assistant wrapper."""
+
+    global _llm
+    if _llm is None:
+        _llm = FieldAssistantLLM(logger=logger)
+    return _llm
+
+
+def get_whatsapp() -> WhatsAppClient:
+    """Return the singleton WhatsApp Cloud API client."""
+
+    global _whatsapp
+    if _whatsapp is None:
+        _whatsapp = WhatsAppClient(logger=logger)
+    return _whatsapp
+
+
+def _send_and_log(
+    recipient_phone: str,
+    text: str,
+    reason: str,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Send an outbound WhatsApp message and log the result with timestamp."""
+
+    logger.info(
+        "Outgoing response at %s recipient=%s reason=%s text=%r extra=%s",
+        _utc_now(),
+        recipient_phone,
+        reason,
+        text,
+        extra or {},
+    )
+    result = get_whatsapp().send_text(recipient_phone=recipient_phone, text=text)
+    logger.info(
+        "WhatsApp send result at %s recipient=%s ok=%s status=%s error=%s",
+        _utc_now(),
+        recipient_phone,
+        result.ok,
+        result.status_code,
+        result.error,
+    )
+
+
+def _utc_now() -> str:
+    """Return an ISO-8601 UTC timestamp for explicit field logs."""
+
+    return datetime.now(timezone.utc).isoformat()
