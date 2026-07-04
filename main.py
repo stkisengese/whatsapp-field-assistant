@@ -33,3 +33,35 @@ def configure_logging() -> logging.Logger:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     return logging.getLogger("field_assistant")
+
+
+logger = configure_logging()
+app = FastAPI(title="WhatsApp-Integrated Field Assistant")
+
+_store: ConversationStore | None = None
+_llm: FieldAssistantLLM | None = None
+_whatsapp: WhatsAppClient | None = None
+
+
+@app.get("/", response_class=PlainTextResponse)
+def health_check() -> str:
+    """Return a simple health response for Render/Railway uptime checks."""
+
+    return "WhatsApp Field Assistant is running."
+
+
+@app.get("/webhook", response_class=PlainTextResponse)
+def verify_webhook(
+    hub_mode: str | None = Query(default=None, alias="hub.mode"),
+    hub_verify_token: str | None = Query(default=None, alias="hub.verify_token"),
+    hub_challenge: str | None = Query(default=None, alias="hub.challenge"),
+) -> str:
+    """Verify the webhook with Meta using the configured verify token."""
+
+    expected_token = os.getenv("WHATSAPP_VERIFY_TOKEN")
+    if hub_mode == "subscribe" and hub_verify_token == expected_token and hub_challenge:
+        logger.info("Webhook verification succeeded at %s", _utc_now())
+        return hub_challenge
+
+    logger.warning("Webhook verification failed at %s", _utc_now())
+    raise HTTPException(status_code=403, detail="Verification token mismatch")
