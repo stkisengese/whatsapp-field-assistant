@@ -96,3 +96,30 @@ class ConversationStore:
             return False
 
         return _normalize_for_repeat(row["content"]) == _normalize_for_repeat(content)
+
+    def close(self) -> None:
+        """Close the SQLite connection."""
+
+        self.connection.close()
+
+    def _create_schema(self) -> None:
+        """Create tables and indexes used by the lightweight memory store."""
+
+        with self.connection:
+            self.connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    phone_number TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            self.connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_messages_phone_created
+                ON messages (phone_number, id)
+                """
+            )
