@@ -135,3 +135,44 @@ Use the following program knowledge as your only policy source:
             knowledge_layer,
         ]
     )
+
+
+def build_user_prompt(
+    user_message: str,
+    history: Iterable[dict[str, str]] | None = None,
+    repeated_message: bool = False,
+) -> str:
+    """Build the user-side prompt with recent memory and safety hints.
+
+    Conversation memory is kept outside the system prompt because it is less
+    trusted than program guidance. The model sees prior turns only as context
+    for continuity, not as policy. This supports stateless recovery: if memory
+    disappears after a restart, the assistant can still answer from the system
+    prompt and knowledge base.
+    """
+
+    normalized_message = _truncate_user_message(user_message)
+    history_text = _format_history(history or [])
+
+    repeated_hint = ""
+    if repeated_message:
+        # Repeated-message handling matters in WhatsApp where users may resend
+        # the same text if connectivity is poor. We ask the model to vary the
+        # wording while preserving the operational answer, which avoids sounding
+        # broken without pretending the content changed.
+        repeated_hint = (
+            "\nThe user appears to have sent the same message again. "
+            "Acknowledge briefly and vary the wording, but do not change policy."
+        )
+
+    return f"""
+Recent conversation, newest last:
+{history_text}
+
+Current user message:
+{normalized_message}
+{repeated_hint}
+
+Answer using the system instructions and program knowledge. If the answer is not supported, use the uncertainty fallback.
+""".strip()
+
