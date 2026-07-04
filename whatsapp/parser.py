@@ -46,6 +46,33 @@ def parse_webhook_payload(payload: dict[str, Any]) -> list[IncomingMessage]:
     return parsed_messages
 
 
+def is_reset_command(text: str | None) -> bool:
+    """Return whether a text message should clear conversation memory."""
+
+    if text is None:
+        return False
+
+    return text.strip().lower() in {"new", "restart"}
+
+
+def media_fallback_message(message_type: str) -> str | None:
+    """Return a user-facing fallback for unsupported WhatsApp content types."""
+
+    if message_type in {"audio", "voice"}:
+        return "I can't listen to voice notes yet. Please type your question in a short message."
+
+    if message_type == "image":
+        return "I can see that you sent an image, but I can't read images yet. Please type a short description of what you need."
+
+    if message_type == "document":
+        return "I can't open documents here. Please type the question or summarize the document without personal details."
+
+    if message_type in {"video", "sticker"}:
+        return "I can only respond to text questions right now. Please type your question."
+
+    return None
+
+
 def _parse_user_messages(value: dict[str, Any]) -> list[IncomingMessage]:
     """Extract user-generated messages from a webhook change value."""
 
@@ -87,3 +114,22 @@ def _parse_status_events(value: dict[str, Any]) -> list[IncomingMessage]:
         )
 
     return statuses
+
+
+def _extract_text(raw_message: dict[str, Any], message_type: str) -> str | None:
+    """Extract text from known text-like WhatsApp message variants."""
+
+    if message_type == "text":
+        return raw_message.get("text", {}).get("body")
+
+    if message_type == "button":
+        return raw_message.get("button", {}).get("text")
+
+    if message_type == "interactive":
+        interactive = raw_message.get("interactive", {})
+        if interactive.get("type") == "button_reply":
+            return interactive.get("button_reply", {}).get("title")
+        if interactive.get("type") == "list_reply":
+            return interactive.get("list_reply", {}).get("title")
+
+    return None
