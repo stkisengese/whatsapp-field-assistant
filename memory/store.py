@@ -27,3 +27,39 @@ class ConversationStore:
         self.connection.row_factory = sqlite3.Row
         self._create_schema()
 
+    def add_turn(self, phone_number: str, role: str, content: str) -> None:
+        """Persist one user or assistant turn and prune older records."""
+
+        with self.connection:
+            self.connection.execute(
+                """
+                INSERT INTO messages (phone_number, role, content)
+                VALUES (?, ?, ?)
+                """,
+                (phone_number, role, content),
+            )
+            self._prune_old_turns(phone_number)
+
+    def get_recent_turns(self, phone_number: str, exchange_count: int = 5) -> list[dict[str, str]]:
+        """Return the last N exchanges as role/content dictionaries.
+
+        An exchange is counted as a user turn plus an assistant turn, so five
+        exchanges means up to ten individual turns.
+        """
+
+        turn_limit = exchange_count * 2
+        rows = self.connection.execute(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE phone_number = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (phone_number, turn_limit),
+        ).fetchall()
+
+        return [
+            {"role": row["role"], "content": row["content"]}
+            for row in reversed(rows)
+        ]
