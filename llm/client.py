@@ -53,3 +53,54 @@ class FieldAssistantLLM:
             timeout=timeout_seconds,
         )
         self.system_prompt = build_system_prompt()
+
+    def generate_reply(
+        self,
+        user_message: str,
+        history: Iterable[dict[str, str]] | None = None,
+        repeated_message: bool = False,
+    ) -> LLMResult:
+        """Generate a WhatsApp-ready assistant reply.
+
+        Errors are logged and converted to a short operational fallback because
+        field staff need a next step even when the LLM provider is unavailable.
+        """
+
+        try:
+            response = self.client.messages.create(
+                model=self.model,
+                max_tokens=self.max_tokens,
+                temperature=0.2,
+                system=self.system_prompt,
+                messages=build_anthropic_messages(
+                    user_message=user_message,
+                    history=history,
+                    repeated_message=repeated_message,
+                ),
+            )
+            text = _extract_text_from_response(response)
+            if not text:
+                raise ValueError("Anthropic returned an empty response")
+
+            return LLMResult(text=text, used_fallback=False)
+        except Exception as exc:  # noqa: BLE001 - vendor SDK raises several transport/API exceptions.
+            self.logger.exception("LLM generation failed: %s", exc)
+            return LLMResult(
+                text=DEFAULT_FALLBACK_MESSAGE,
+                used_fallback=True,
+                error=str(exc),
+            )
+
+
+def _extract_text_from_response(response: object) -> str:
+    """Extract plain text from an Anthropic Messages API response."""
+
+    content_blocks = getattr(response, "content", [])
+    text_parts: list[str] = []
+
+    for block in content_blocks:
+        text = getattr(block, "text", None)
+        if text:
+            text_parts.append(text)
+
+    return "\n".join(text_parts).strip()
