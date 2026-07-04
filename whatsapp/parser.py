@@ -26,3 +26,64 @@ class IncomingMessage:
     raw: dict[str, Any]
     is_status_event: bool = False
 
+
+def parse_webhook_payload(payload: dict[str, Any]) -> list[IncomingMessage]:
+    """Parse a WhatsApp Cloud API webhook payload into normalized messages.
+
+    The WhatsApp webhook can batch multiple entries and changes. Returning a
+    list lets the FastAPI handler acknowledge the webhook once while processing
+    each message independently.
+    """
+
+    parsed_messages: list[IncomingMessage] = []
+
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            parsed_messages.extend(_parse_status_events(value))
+            parsed_messages.extend(_parse_user_messages(value))
+
+    return parsed_messages
+
+
+def _parse_user_messages(value: dict[str, Any]) -> list[IncomingMessage]:
+    """Extract user-generated messages from a webhook change value."""
+
+    messages: list[IncomingMessage] = []
+
+    for raw_message in value.get("messages", []):
+        message_type = raw_message.get("type", "unknown")
+        messages.append(
+            IncomingMessage(
+                sender_phone=raw_message.get("from"),
+                message_id=raw_message.get("id"),
+                message_type=message_type,
+                text=_extract_text(raw_message, message_type),
+                timestamp=raw_message.get("timestamp"),
+                raw=raw_message,
+                is_status_event=False,
+            )
+        )
+
+    return messages
+
+
+def _parse_status_events(value: dict[str, Any]) -> list[IncomingMessage]:
+    """Extract delivery/read status callbacks from a webhook change value."""
+
+    statuses: list[IncomingMessage] = []
+
+    for status in value.get("statuses", []):
+        statuses.append(
+            IncomingMessage(
+                sender_phone=status.get("recipient_id"),
+                message_id=status.get("id"),
+                message_type=status.get("status", "status"),
+                text=None,
+                timestamp=status.get("timestamp"),
+                raw=status,
+                is_status_event=True,
+            )
+        )
+
+    return statuses
