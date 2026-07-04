@@ -87,3 +87,64 @@ async def receive_webhook(request: Request) -> dict[str, str]:
             )
 
     return {"status": "ok"}
+
+
+def process_incoming_message(message: IncomingMessage) -> None:
+    """Route one normalized WhatsApp message through fallback or LLM handling."""
+
+    if message.is_status_event:
+        logger.info(
+            "Status event at %s recipient=%s message_id=%s status=%s",
+            _utc_now(),
+            message.sender_phone,
+            message.message_id,
+            message.message_type,
+        )
+        return
+
+    if not message.sender_phone:
+        logger.warning("Ignoring message with no sender at %s raw=%s", _utc_now(), message.raw)
+        return
+
+    logger.info(
+        "Incoming message at %s sender=%s message_id=%s type=%s text=%r",
+        _utc_now(),
+        message.sender_phone,
+        message.message_id,
+        message.message_type,
+        message.text,
+    )
+
+    fallback = media_fallback_message(message.message_type)
+    if fallback:
+        _send_and_log(message.sender_phone, fallback, reason="media_fallback")
+        return
+
+    if not message.text or not message.text.strip():
+        _send_and_log(message.sender_phone, EMPTY_TEXT_REPLY, reason="empty_text")
+        return
+
+    store = get_store()
+
+    if is_reset_command(message.text):
+        store.reset(message.sender_phone)
+        _send_and_log(message.sender_phone, RESET_REPLY, reason="session_reset")
+        return
+
+    repeated_message = store.is_repeated_user_message(message.sender_phone, message.text)
+    history = store.get_recent_turns(message.sender_phone, exchange_count=5)
+    store.add_turn(message.sender_phone, "user", message.text)
+
+    llm_result = get_llm().generate_reply(
+        user_message=message.text,
+        history=history,
+        repeated_message=repeated_message,
+    )
+    _send_and_log(
+        message.sender_phone,
+        llm_result.text,
+        reason="llm_fallback" if llm_result.used_fallback else "llm",
+        extra={"llm_error": llm_result.error},
+    )
+    store.add_turn(message.sender_phone, "assistant", llm_result.text)
+
