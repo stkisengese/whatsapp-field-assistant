@@ -123,3 +123,33 @@ class ConversationStore:
                 ON messages (phone_number, id)
                 """
             )
+
+    def _prune_old_turns(self, phone_number: str) -> None:
+        """Remove turns beyond the retention window for one phone number."""
+
+        self.connection.execute(
+            """
+            DELETE FROM messages
+            WHERE phone_number = ?
+              AND id NOT IN (
+                SELECT id
+                FROM messages
+                WHERE phone_number = ?
+                ORDER BY id DESC
+                LIMIT ?
+              )
+            """,
+            (phone_number, phone_number, MAX_STORED_TURNS_PER_USER),
+        )
+
+
+def _normalize_for_repeat(content: str) -> str:
+    """Normalize message text before duplicate comparison."""
+
+    return " ".join(content.strip().lower().split())
+
+
+def row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    """Convert a SQLite row to a plain dictionary for debugging or tests."""
+
+    return dict(row)
