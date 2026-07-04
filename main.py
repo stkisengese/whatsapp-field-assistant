@@ -65,3 +65,25 @@ def verify_webhook(
 
     logger.warning("Webhook verification failed at %s", _utc_now())
     raise HTTPException(status_code=403, detail="Verification token mismatch")
+
+
+@app.post("/webhook")
+async def receive_webhook(request: Request) -> dict[str, str]:
+    """Receive WhatsApp webhook events and process each message."""
+
+    payload = await request.json()
+    logger.info("Incoming webhook at %s payload=%s", _utc_now(), payload)
+
+    messages = parse_webhook_payload(payload)
+    for message in messages:
+        try:
+            process_incoming_message(message)
+        except Exception as exc:  # noqa: BLE001 - webhook must acknowledge batch even if one item fails.
+            logger.exception(
+                "Failed to process message_id=%s sender=%s error=%s",
+                message.message_id,
+                message.sender_phone,
+                exc,
+            )
+
+    return {"status": "ok"}
