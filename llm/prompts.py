@@ -176,3 +176,27 @@ Current user message:
 Answer using the system instructions and program knowledge. If the answer is not supported, use the uncertainty fallback.
 """.strip()
 
+
+def build_anthropic_messages(
+    user_message: str,
+    history: Iterable[dict[str, str]] | None = None,
+    repeated_message: bool = False,
+) -> list[dict[str, str]]:
+    """Return Anthropic SDK-compatible chat messages for one assistant turn.
+
+    Anthropic receives the main guardrails through the separate ``system``
+    parameter, so this function only builds the user message containing current
+    input and compact memory context.
+    """
+
+    return [
+        {
+            "role": "user",
+            "content": build_user_prompt(
+                user_message=user_message,
+                history=history,
+                repeated_message=repeated_message,
+            ),
+        }
+    ]
+
