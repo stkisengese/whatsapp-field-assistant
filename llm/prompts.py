@@ -200,3 +200,37 @@ def build_anthropic_messages(
         }
     ]
 
+
+def _format_history(history: Iterable[dict[str, str]]) -> str:
+    """Format recent conversation turns for compact prompt context."""
+
+    formatted_turns: list[str] = []
+    for turn in history:
+        role = turn.get("role", "unknown")
+        content = turn.get("content", "").strip()
+        if not content:
+            continue
+        formatted_turns.append(f"{role}: {_truncate_user_message(content, limit=1000)}")
+
+    if not formatted_turns:
+        return "No previous turns."
+
+    return "\n".join(formatted_turns)
+
+
+def _truncate_user_message(message: str, limit: int = MAX_USER_CHARS) -> str:
+    """Trim very long user text before it reaches the LLM context window.
+
+    This is a practical token-control measure for WhatsApp. A long pasted SOP
+    or beneficiary narrative should not crowd out the safety instructions and
+    program knowledge that keep responses grounded.
+    """
+
+    clean_message = message.strip()
+    if len(clean_message) <= limit:
+        return clean_message
+
+    return (
+        clean_message[:limit]
+        + "\n\n[Message truncated because it was very long. Ask the user for a shorter version if key details are missing.]"
+    )
