@@ -63,3 +63,36 @@ class ConversationStore:
             {"role": row["role"], "content": row["content"]}
             for row in reversed(rows)
         ]
+
+    def reset(self, phone_number: str) -> None:
+        """Clear stored history for a user when they send a reset command."""
+
+        with self.connection:
+            self.connection.execute(
+                "DELETE FROM messages WHERE phone_number = ?",
+                (phone_number,),
+            )
+
+    def is_repeated_user_message(self, phone_number: str, content: str) -> bool:
+        """Detect whether the newest user text matches the last user turn.
+
+        Repeats are common when connectivity is poor or a sender is unsure
+        whether WhatsApp delivered a message. Detecting them lets the assistant
+        vary wording instead of sounding stuck.
+        """
+
+        row = self.connection.execute(
+            """
+            SELECT content
+            FROM messages
+            WHERE phone_number = ? AND role = 'user'
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (phone_number,),
+        ).fetchone()
+
+        if row is None:
+            return False
+
+        return _normalize_for_repeat(row["content"]) == _normalize_for_repeat(content)
